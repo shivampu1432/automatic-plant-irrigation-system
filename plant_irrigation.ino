@@ -1,126 +1,63 @@
-/*
- * plant_irrigation.ino
- *
- * RECONSTRUCTED SOURCE FILE - This is NOT the original source code.
- * This sketch has been reconstructed based on project requirements
- * and specifications. The original source may have differed in structure,
- * variable names, or implementation details.
- *
- * ASSUMPTIONS:
- *   - The pin map (MOISTURE_PIN=A0, RELAY_PIN=7) is an assumption
- *     and may differ from the original hardware configuration.
- *   - Calibration values (DRY_VALUE=800, WET_VALUE=350) are assumptions
- *     based on typical sensor readings and should be verified against
- *     actual hardware sensor calibration.
- *   - The LCD I2C address (0x27) is a common default but may vary.
- *
- * Automatic Plant Irrigation System
- * Uses a soil moisture sensor and relay-controlled pump with LCD display.
- */
-
 #include &lt;Wire.h&gt;
 #include &lt;LiquidCrystal_I2C.h&gt;
 
-// Pin definitions (ASSUMPTION - verify against actual wiring)
-#define MOISTURE_PIN A0
-#define RELAY_PIN 7
+const byte MOISTURE_PIN = A0;
+const byte RELAY_PIN = 7;
+const byte LCD_ADDRESS = 0x27; // Common address; change to 0x3F if required
+const bool RELAY_ACTIVE_LOW = true;
 
-// LCD configuration
-#define LCD_ADDRESS 0x27
+// Calibrate these two values for your sensor and soil.
+// Read the raw sensor value in dry and wet soil, then replace these values.
+const int DRY_VALUE = 800;
+const int WET_VALUE = 350;
+const int DRY_THRESHOLD_PERCENT = 35;
+const int WET_STOP_PERCENT = 55; // hysteresis prevents rapid relay switching
 
-// Relay configuration
-#define RELAY_ACTIVE_LOW true
-
-// Sensor calibration values (ASSUMPTION - verify with actual sensor)
-#define DRY_VALUE 800
-#define WET_VALUE 350
-
-// Moisture percentage thresholds
-#define DRY_THRESHOLD_PERCENT 35
-#define WET_STOP_PERCENT 55
-
-// Global objects
 LiquidCrystal_I2C lcd(LCD_ADDRESS, 16, 2);
+bool pumpOn = false;
+
+void setPump(bool on) {
+  pumpOn = on;
+  digitalWrite(RELAY_PIN, RELAY_ACTIVE_LOW ? (on ? LOW : HIGH) : (on ? HIGH : LOW));
+}
+
+int moisturePercent(int raw) {
+ long pct = map(raw, DRY_VALUE, WET_VALUE, 0, 100);
+  return constrain((int)pct, 0, 100);
+}
 
 void setup() {
-  // Initialize serial communication
+  pinMode(RELAY_PIN, OUTPUT);
+  setPump(false); // keep pump OFF at startup
  Serial.begin(9600);
-
-  // Initialize LCD
  lcd.init();
  lcd.backlight();
  lcd.setCursor(0, 0);
  lcd.print("Plant Irrigation");
  lcd.setCursor(0, 1);
- lcd.print("System Initializing");
-
-  // Initialize relay pin
-  pinMode(RELAY_PIN, OUTPUT);
-  // Set relay to OFF state initially
-  #if RELAY_ACTIVE_LOW
-    digitalWrite(RELAY_PIN, HIGH);
-  #else
-    digitalWrite(RELAY_PIN, LOW);
-  #endif
-
-  delay(2000);
- lcd.clear();
+ lcd.print("System Starting");
+  delay(1500);
 }
 
 void loop() {
-  // Read moisture sensor value
- int sensorValue = analogRead(MOISTURE_PIN);
+ int raw = analogRead(MOISTURE_PIN);
+ int moisture = moisturePercent(raw);
 
-  // Compute moisture percentage
- int moisturePercent = map(sensorValue, DRY_VALUE, WET_VALUE, 0, 100);
- moisturePercent = constrain(moisturePercent, 0, 100);
+  // Start watering when dry; stop only after reaching the higher wet threshold.
+  if (!pumpOn &amp;&amp; moisture &lt; DRY_THRESHOLD_PERCENT) setPump(true);
+  else if (pumpOn &amp;&amp; moisture &gt;= WET_STOP_PERCENT) setPump(false);
 
- bool pumpOn = false;
-
-  // Read current pump state to implement hysteresis
-  // Check if pump was previously on
-  if (digitalRead(RELAY_PIN) == (RELAY_ACTIVE_LOW ? HIGH : LOW)) {
- pumpOn = true;
-  }
-
-  // Control pump based on moisture thresholds
-  if (!pumpOn &amp;&amp; moisturePercent &lt; DRY_THRESHOLD_PERCENT) {
-    // Turn pump ON when moisture is below dry threshold
-    #if RELAY_ACTIVE_LOW
-      digitalWrite(RELAY_PIN, LOW);
-    #else
-      digitalWrite(RELAY_PIN, HIGH);
-    #endif
- pumpOn = true;
-  } else if (pumpOn &amp;&amp; moisturePercent &gt;= WET_STOP_PERCENT) {
-    // Turn pump OFF when moisture reaches wet stop threshold
-    #if RELAY_ACTIVE_LOW
-      digitalWrite(RELAY_PIN, HIGH);
-    #else
-      digitalWrite(RELAY_PIN, LOW);
-    #endif
- pumpOn = false;
-  }
-
-  // Print to Serial monitor
- Serial.print("Moisture: ");
- Serial.print(moisturePercent);
- Serial.println("%");
- Serial.print("Pump: ");
- Serial.println(pumpOn ? "ON" : "OFF");
- Serial.println("---");
-
-  // Display on LCD
+ lcd.clear();
  lcd.setCursor(0, 0);
- lcd.print("Moist: ");
- lcd.print(moisturePercent);
- lcd.print("%   ");
-
+ lcd.print("Moisture: ");
+ lcd.print(moisture);
+ lcd.print("%");
  lcd.setCursor(0, 1);
  lcd.print("Pump: ");
- lcd.print(pumpOn ? "ON " : "OFF");
- lcd.print("       ");
+ lcd.print(pumpOn ? "ON" : "OFF");
 
-  // Wait 1 second before next reading
+ Serial.print("Raw="); Serial.print(raw);
+ Serial.print(" Moisture="); Serial.print(moisture);
+ Serial.print("% Pump="); Serial.println(pumpOn ? "ON" : "OFF");
   delay(1000);
 }
